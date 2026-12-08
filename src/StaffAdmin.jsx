@@ -65,7 +65,7 @@ export function BookingEditor({ menus, settings, holidays, initial, onDone, onCa
     if (menuKind === "femcare") {
       // 登録された実施日（担当の出勤日）だけ受け付ける
       const { data: openRow, error: openErr } = await supabase
-        .from("femcare_open_dates").select("date").eq("date", dateKey).maybeSingle();
+        .from("femcare_open_dates").select("date, open_ranges").eq("date", dateKey).maybeSingle();
       if (openErr) {
         setSaving(false);
         showToast("実施日の確認に失敗しました");
@@ -90,6 +90,13 @@ export function BookingEditor({ menus, settings, holidays, initial, onDone, onCa
       }
       const toMin = (s) => { const [hh, mm] = String(s).slice(0, 5).split(":").map(Number); return hh * 60 + mm; };
       const dur = menuSel?.duration_min || 60;
+      // 実施日に時間帯指定がある日は、開始〜終了（開始＋所要時間）が帯に収まる開始だけ可（患者側と同じルール）
+      const ranges = openRow.open_ranges;
+      if (ranges?.length && !ranges.some((r) => toMin(time) >= toMin(r.start) && toMin(time) + dur <= toMin(r.end))) {
+        setSaving(false);
+        showToast(`この時間はこの日のフェムケア実施時間帯（${ranges.map((r) => `${r.start}〜${r.end}`).join("・")}）の外です`);
+        return;
+      }
       if ((fcRows || []).some((b) => Math.abs(toMin(b.time) - toMin(time)) < dur)) {
         setSaving(false);
         showToast("この時間帯は満枠です（フェムケアは前後60分と重ねられません）");
@@ -480,6 +487,18 @@ function HoursTab({ showToast }) {
   );
 }
 
+// フェムケア実施時間帯の選択肢（30分刻み・9:00〜20:00。診療時間の変動に耐える広めの範囲）
+const FEMCARE_TIME_OPTS = (() => {
+  const out = [];
+  for (let m = 9 * 60; m <= 20 * 60; m += 30) {
+    out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+  }
+  return out;
+})();
+
+const femcareRangesLabel = (ranges) =>
+  ranges?.length ? ranges.map((r) => `${r.start}〜${r.end}`).join("・") : "終日";
+
 // ── 休診日・枠クローズ ───────────────────────────────────
 function ClosedTab({ showToast }) {
   const [closedDates, setClosedDates] = useState(null);
@@ -501,7 +520,7 @@ function ClosedTab({ showToast }) {
       supabase.from("visit_closed_dates").select("date, name, pickup_closed").order("date"),
       supabase.from("visit_holiday_dates").select("date, name").order("date"),
       supabase.from("visit_settings").select("*").eq("id", "default").single(),
-      supabase.from("femcare_open_dates").select("date").order("date"),
+      supabase.from("femcare_open_dates").select("date, open_ranges").order("date"),
     ]);
     const closed = closedRes.error ? [] : closedRes.data;
     const holidays = holidayRes.error ? [] : holidayRes.data;
@@ -518,7 +537,7 @@ function ClosedTab({ showToast }) {
     if (error) showToast("追加できませんでした（既に登録済み？）");
     else {
       setNewFemcareDate("");
-      showToast("フェムケアの実施日を追加しました");
+      showToast("フェムケアの実施日を追加しました（終日）");
       loadAll();
     }
   };
@@ -527,6 +546,48 @@ function ClosedTab({ showToast }) {
     const { error } = await supabase.from("femcare_open_dates").delete().eq("date", date);
     if (error) showToast("削除できませんでした");
     else loadAll();
+  };
+
+  // 実施日ごとの時間帯（open_ranges）。null/[] = 終日、[{start,end},…] = その帯だけ受付
+  const [editFemcareDate, setEditFemcareDate] = useState(null);
+  const [editRanges, setEditRanges] = useState([]);
+
+  const startEditFemcare = (row) => {
+    setEditFemcareDate(row.date);
+    setEditRanges(row.open_ranges || []);
+  };
+
+  const saveFemcareRanges = async (date) => {
+    const cleaned = editRanges.filter((r) => r.start && r.end);
+    if (cleaned.some((r) => r.start >= r.end)) {
+      showToast("開始は終了より前の時刻にしてください");
+      return;
+    }
+    const value = cleaned.length ? [...cleaned].sort((a, b) => (a.start < b.start ? -1 : 1)) : null;
+    const { error } = await supabase.from("femcare_open_dates").update({ open_ranges: value }).eq("date", date);
+    if (error) {
+      showToast("保存できませんでした");
+      return;
+    }
+    setEditFemcareDate(null);
+    loadAll();
+    // 既存のフェムケア予約が帯の外に出ていないか知らせる（予約自体は消えない。連絡はスタッフ判断）
+    let msg = value ? "実施時間帯を保存しました" : "終日に戻しました";
+    if (value) {
+      const { data } = await supabase
+        .from("visit_bookings")
+        .select("time, visit_menus!inner(kind)")
+        .eq("date", date)
+        .in("status", ["booked", "done"])
+        .eq("visit_menus.kind", "femcare");
+      const toMin = (s) => { const [hh, mm] = String(s).slice(0, 5).split(":").map(Number); return hh * 60 + mm; };
+      // フェムケアの施術は60分まるごと使う（visit_menus.duration_min と同じ値）
+      const outside = (data || []).filter((b) => !value.some((r) => toMin(b.time) >= toMin(r.start) && toMin(b.time) + 60 <= toMin(r.end)));
+      if (outside.length) {
+        msg = `保存しました。注意: 既存の予約${outside.length}件（${outside.map((b) => String(b.time).slice(0, 5)).join("・")}）が時間帯の外にあります`;
+      }
+    }
+    showToast(msg);
   };
 
   useEffect(() => {
@@ -744,6 +805,7 @@ function ClosedTab({ showToast }) {
         <p className="text-[11px] mb-3" style={{ color: T.faint }}>
           フェムケア（骨盤底筋トレーニング）は、ここに登録した日だけ予約を受け付けます。
           登録がない日は患者さんの画面で「−（受付なし）」になります。休診日は登録しても受付されません。
+          「時間帯」から担当の出勤時間に合わせて受付を絞れます（例: 11:00〜15:00。複数の帯もOK、未設定なら終日）。
         </p>
         <div className="flex gap-2">
           <input
@@ -763,11 +825,85 @@ function ClosedTab({ showToast }) {
               実施日が登録されていません（いまはフェムケアの予約を受け付けていない状態です）
             </p>
           ) : (
-            <div className="mt-3 space-y-1.5 max-h-64 overflow-y-auto">
+            <div className="mt-3 space-y-1.5 max-h-96 overflow-y-auto">
               {future.map((r) => (
-                <div key={r.date} className="flex items-center justify-between px-3 py-2 rounded-lg" style={{ background: T.bg }}>
-                  <span className="text-sm" style={{ fontFamily: FONTS.mono }}>{formatDateLabel(r.date)}</span>
-                  <button onClick={() => removeFemcareDate(r.date)}><Trash2 size={14} color={T.alert} /></button>
+                <div key={r.date} className="px-3 py-2 rounded-lg" style={{ background: T.bg }}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm" style={{ fontFamily: FONTS.mono }}>
+                      {formatDateLabel(r.date)}
+                      <span className="text-[11px] ml-2" style={{ color: r.open_ranges?.length ? T.tealDark : T.muted, fontFamily: FONTS.body }}>
+                        {femcareRangesLabel(r.open_ranges)}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <button
+                        onClick={() => (editFemcareDate === r.date ? setEditFemcareDate(null) : startEditFemcare(r))}
+                        className="flex items-center gap-1 text-[11px] px-2 py-1 rounded-full font-medium"
+                        style={{ background: T.mint, color: T.tealDark }}
+                      >
+                        <Clock3 size={12} /> 時間帯
+                      </button>
+                      <button onClick={() => removeFemcareDate(r.date)}><Trash2 size={14} color={T.alert} /></button>
+                    </span>
+                  </div>
+                  {editFemcareDate === r.date && (
+                    <div className="mt-2 pt-2 space-y-2" style={{ borderTop: `1px solid ${T.line}` }}>
+                      {editRanges.length === 0 ? (
+                        <p className="text-[11px]" style={{ color: T.faint }}>終日（診療時間ぜんぶ）で受け付けます</p>
+                      ) : (
+                        editRanges.map((rg, i) => (
+                          <div key={i} className="flex items-center gap-2">
+                            <select
+                              value={rg.start}
+                              onChange={(e) => setEditRanges(editRanges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))}
+                              className="p-2 rounded-lg text-sm outline-none"
+                              style={{ background: T.surface, border: `1px solid ${T.line}`, fontFamily: FONTS.mono }}
+                            >
+                              {FEMCARE_TIME_OPTS.map((t) => <option key={t} value={t}>{t}</option>)}
+                            </select>
+                            <span className="text-xs" style={{ color: T.muted }}>〜</span>
+                            <select
+                              value={rg.end}
+                              onChange={(e) => setEditRanges(editRanges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))}
+                              className="p-2 rounded-lg text-sm outline-none"
+                              style={{ background: T.surface, border: `1px solid ${T.line}`, fontFamily: FONTS.mono }}
+                            >
+                              {FEMCARE_TIME_OPTS.map((t) => <option key={t} value={t}>{t}</option>)}
+                            </select>
+                            <button onClick={() => setEditRanges(editRanges.filter((_, j) => j !== i))}>
+                              <Trash2 size={13} color={T.alert} />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          onClick={() => setEditRanges([...editRanges, { start: "11:00", end: "15:00" }])}
+                          className="text-[11px] px-2.5 py-1.5 rounded-lg font-medium"
+                          style={{ background: T.surface, border: `1px solid ${T.line}`, color: T.ink }}
+                        >
+                          ＋ 時間帯を追加
+                        </button>
+                        {editRanges.length > 0 && (
+                          <button
+                            onClick={() => setEditRanges([])}
+                            className="text-[11px] px-2.5 py-1.5 rounded-lg font-medium"
+                            style={{ background: T.surface, border: `1px solid ${T.line}`, color: T.muted }}
+                          >
+                            終日にする
+                          </button>
+                        )}
+                        <span className="flex-1" />
+                        <PrimaryButton onClick={() => saveFemcareRanges(r.date)}>保存</PrimaryButton>
+                        <button onClick={() => setEditFemcareDate(null)} className="text-[11px] px-2 py-1.5" style={{ color: T.muted }}>
+                          キャンセル
+                        </button>
+                      </div>
+                      <p className="text-[11px]" style={{ color: T.faint }}>
+                        施術は60分まるごと使うため、患者さんが選べる最終開始は各帯の終了60分前です（例: 〜15:00 なら最終開始 14:00）。
+                      </p>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
