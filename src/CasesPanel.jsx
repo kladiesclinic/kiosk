@@ -8,7 +8,7 @@ import { supabase } from "./supabase.js";
 // → ここで確認・ビフォーアフターの組み合わせ・施術記録（広告ガイドラインの併記事項）・承認・ZIPダウンロード。
 // DB は booking-app/supabase/079_case_submissions.sql。写真は非公開バケット case-photos（署名URLで表示）。
 
-export const CASE_URL = "https://keicuri-booking.vercel.app/case";
+export const CASE_URL = "https://booking.klcs.jp/case";
 const BUCKET = "case-photos";
 
 const STATUS = {
@@ -618,7 +618,7 @@ export default function CasesPanel({ myName, onCountChange }) {
         <div>
           <h2 className="text-lg font-bold mb-1" style={heading}>Google口コミ・症例写真の申請</h2>
           <p className="text-xs" style={{ color: C.faint }}>
-            共通QR（keicuri-booking.vercel.app/case）から届いた申請の一覧です。届いたら Google口コミに返信して「返信済」、返金したら「返金済」にしてください。
+            共通QR（booking.klcs.jp/case）から届いた申請の一覧です。届いたら Google口コミに返信して「返信済」、返金したら「返金済」にしてください。
           </p>
         </div>
       </div>

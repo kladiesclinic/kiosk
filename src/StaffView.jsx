@@ -3693,7 +3693,7 @@ export default function StaffView() {
      受付行から申請フォームのリンクを患者に渡す。メール（Edge Function lab-apply-mail、
      スタッフのログイン必須・宛先はDB行の invite_email だけ）と、メールが無い方向けの
      QR表示の2経路。1受付1行（unique index）でトークンは固定＝再送してもURLは同じ */
-  const LAB_APPLY_URL = "https://keicuri-booking.vercel.app/results/apply";
+  const LAB_APPLY_URL = "https://booking.klcs.jp/results/apply";
   const [labApplyBusy, setLabApplyBusy] = useState(null); // 処理中の受付ID（連打よけ）
 
   // 受付行に対応する申請行を用意する。既にあればそれを使い（invite_emailだけ追従）、
@@ -3770,7 +3770,7 @@ export default function StaffView() {
      メール（Edge Function femcare-consent-mail mode:"invite"、スタッフログイン必須・
      宛先はDB行の invite_email だけ）と QR の2経路。1受付1行でトークン固定。
      カウンセリングシートは初回のみなので、行を作るときに含めるかを確認する */
-  const FEMCARE_CONSENT_URL = "https://keicuri-booking.vercel.app/femcare/consent";
+  const FEMCARE_CONSENT_URL = "https://booking.klcs.jp/femcare/consent";
   const FEMCARE_COLS = "id, checkin_id, token, status, include_counseling, invite_sent_at, invite_email, email, submitted_at, copy_mail_sent_at";
   const [femcareBusy, setFemcareBusy] = useState(null); // 処理中の受付ID（連打よけ）
 
