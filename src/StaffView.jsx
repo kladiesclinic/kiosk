@@ -248,6 +248,12 @@ function hhmm(iso) {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+// 「12/17(木)」の形（端末の時刻＝日本時間で読む）
+function mdWeek(iso) {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()}(${"日月火水木金土"[d.getDay()]})`;
+}
+
 function normalizeName(s) {
   return (s || "").replace(/[\s　]/g, "");
 }
@@ -3250,6 +3256,9 @@ export default function StaffView() {
   }, [tab, samedayResv, samedayCal]);
   // pillorderタブ: オンライン診療の問診票（monshin_online）。予約時刻(reserve_at)順の時系列で並べる
   const [monshinRows, setMonshinRows] = useState([]);
+  // 予約とつながらずに届いた問診票（予約時刻なし）の方に、先の予約があればその日時。
+  // 「生年月日|電話」→ start_at。予定表・一覧で「予約は◯/◯」と出すのに使う
+  const [orphanNext, setOrphanNext] = useState({});
   // pillorder の予約一覧（pillorder_reservations）。問診票が無い人も出すために予約を軸にする
   const [pillorderResv, setPillorderResv] = useState([]);
   // オンライン診療の「診察した／しなかった」と、しなかった理由（pillorder_consult_outcomes、091）。
@@ -3504,6 +3513,8 @@ export default function StaffView() {
         email: r.email || "",
         chart: r.chart || "", status: r.reserve_status, canceled: r.reserve_status === 4,
         monshin: m || null, answered: !!r.answered, noReserveTime: false,
+        // 予約とは別に届いた問診票を付けたとき（届いた日時を一覧に出す）
+        carriedAt: m?.carried ? m.created_at : null,
         progress: m ? null : findProgress(r),
         reminders: [
           r.reminder_morning9_at && "朝9時",
@@ -3527,10 +3538,12 @@ export default function StaffView() {
         name: m.name || "", kana: m.kana || "", dob: m.dob || "", phone: m.phone || "",
         chart: m.chart_number || "", status: null, canceled: !!m.reserve_canceled,
         monshin: m, answered: true, noReserveTime: !m.reserve_at,
+        // この日の予約が無い方。先の予約が分かればその日時（無ければ null）
+        nextResvAt: m.reserve_at ? null : (orphanNext[`${m.dob}|${m.phone}`] || null),
       });
     });
     return rows.sort((a, b) => new Date(a.at) - new Date(b.at));
-  }, [pillorderResv, monshinRows, progressRows]);
+  }, [pillorderResv, monshinRows, progressRows, orphanNext]);
   const pillorderActive = pillorderList.filter((r) => !r.canceled);
   const pillorderUnfilled = pillorderActive.filter((r) => !r.monshin && !r.answered);
   // 一括印刷するオンライン問診票。一覧と同じ判定（pillorder の予約キャンセル＝紙にしない）で、
@@ -3965,6 +3978,7 @@ export default function StaffView() {
     // 自動更新1回あたり約275KBと最大の転送量になっていた（2026-09-14 の egress 超過事故）。
     // 個人情報＋医療回答なので RLS(is_staff) で守られており、スタッフのみ読める。
     const dayFrom = `${dateKey}T00:00:00+09:00`, dayTo = `${dateKey}T23:59:59+09:00`;
+    let dayRows = null;
     const { data: mData, error: mErr } = await supabase
       .from("monshin_online")
       .select("*")
@@ -3978,20 +3992,20 @@ export default function StaffView() {
       // 同じ monshin_online に source 列で2種類が入っている:
       //   pillorder（既定・列が無い旧行も含む）… オンライン診療タブ
       //   zoom … 英語LP（klcs.jp/en/intake.html）のZoom診療タブ
-      const dayRows = (src) => {
+      dayRows = (src, carried = []) => {
         // pillorder は予約をキャンセルしても問診票を消さない。取り直すと書き直しになるので、
         // 同じ日に同じ方（生年月日＋電話）の問診票が2通並ぶ。新しいほうだけを生かす。
         // 絞るのは同じ日の中だけ — 別の日の予約は取り直しなのか2件目なのか区別が
         // つかず、日をまたいで消すと生きている予約が予定表から落ちる
         const latest = new Map();
-        for (const r of (mData || []).filter((r) => (r.source || "pillorder") === src)) {
+        for (const r of [...(mData || []), ...carried].filter((r) => (r.source || "pillorder") === src)) {
           const k = `${r.dob}|${r.phone}`;
           const prev = latest.get(k);
           if (!prev || new Date(r.created_at) > new Date(prev.created_at)) latest.set(k, r);
         }
         return [...latest.values()].sort((a, b) => new Date(eff(a)) - new Date(eff(b)));
       };
-      setMonshinRows(dayRows("pillorder"));
+      // pillorder のほうは、この日の予約を読んでから下でまとめて入れる
       setZoomRows(dayRows("zoom"));
     }
 
@@ -4016,6 +4030,46 @@ export default function StaffView() {
       .lte("start_at", `${dateKey}T23:59:59+09:00`)
       .order("start_at", { ascending: true });
     setPillorderResv(rErr ? [] : (rData || []));
+    // 予約とつながらずに届いた問診票（予約を変えたあとに書き直した方など。予約時刻が
+    // 入らないので、届いた日の届いた時刻に並んでいた — 2026-12-16、朝6時台の「予約」に見えた）。
+    //   ・予約の日: 直近7日に届いた同じ方（生年月日＋電話）の分を足し、新しいほうを予約に付ける
+    //   ・届いた日: その方の先の予約を引いて「予約は◯/◯」と出す
+    if (dayRows) {
+      const keyOf = (r) => `${r.dob}|${r.phone}`;
+      const live = (rErr ? [] : (rData || [])).filter((r) => r.reserve_status !== 4 && r.dob && r.phone);
+      const liveKeys = new Set(live.map(keyOf));
+      let carried = [];
+      if (live.length) {
+        const since = new Date(new Date(dayFrom).getTime() - 7 * 24 * 3600 * 1000).toISOString();
+        const { data: cData } = await supabase
+          .from("monshin_online")
+          .select("*")
+          .is("reserve_at", null)
+          .gte("created_at", since)
+          .lt("created_at", dayFrom)
+          .in("dob", [...new Set(live.map((r) => r.dob))]);
+        carried = (cData || [])
+          .filter((m) => (m.source || "pillorder") === "pillorder" && liveKeys.has(keyOf(m)))
+          .map((m) => ({ ...m, carried: true }));
+      }
+      const pRows = dayRows("pillorder", carried);
+      const orphans = pRows.filter((m) => !m.reserve_at && !m.carried && m.dob && m.phone && !liveKeys.has(keyOf(m)));
+      const next = {};
+      if (orphans.length) {
+        const until = new Date(new Date(dayTo).getTime() + 30 * 24 * 3600 * 1000).toISOString();
+        const { data: nData } = await supabase
+          .from("pillorder_reservations")
+          .select("dob, phone, start_at, reserve_status")
+          .gt("start_at", dayTo)
+          .lte("start_at", until)
+          .neq("reserve_status", 4)
+          .in("dob", [...new Set(orphans.map((m) => m.dob))])
+          .order("start_at", { ascending: true });
+        for (const r of nData || []) if (!next[keyOf(r)]) next[keyOf(r)] = r.start_at;
+      }
+      setMonshinRows(pRows);
+      setOrphanNext(next);
+    }
     // この日の予約ぶんの「診察した／しなかった」の記録
     {
       const ids = (rErr ? [] : (rData || [])).map((r) => r.reserve_id);
@@ -4517,9 +4571,16 @@ export default function StaffView() {
     const online = pillorderList.filter((r) => !r.canceled).map((r) => {
       const m = r.monshin;
       const chart = r.chart || m?.chart_number || pastCharts.get(chartMatchKey(r.name, r.dob)) || "";
+      // 予約とつながらずに届いた問診票だけの方。予約に見えないよう頭に「予約なし」と出す
+      const noResv = !!r.noReserveTime;
+      const noResvNote = noResv
+        ? (r.nextResvAt ? `予約は${mdWeek(r.nextResvAt)} ${hhmm(r.nextResvAt)}・問診票のみ届いた` : "問診票のみ届いた")
+        : "";
       return {
       key: r.key,
       kind: "online",
+      noResv,
+      tag: noResv ? "予約なし" : "",
       // 予約時刻が入っていない記入は受信時刻の位置に置く（一覧と同じ扱い）
       time: r.time,
       name: r.name,
@@ -4529,12 +4590,15 @@ export default function StaffView() {
       // 列そのものが「オンライン」なので、メニュー名は繰り返さない
       menu: "",
       detail: "",
-      reason: m ? reasonFromMonshin(m) : (r.answered ? "" : "問診票 未記入"),
+      reason: noResv
+        ? noResvNote
+        : m ? reasonFromMonshin(m) : (r.answered ? "" : "問診票 未記入"),
       insurance: "",
       alert: m && (m.answers || []).some((a) => a.flag) ? "要注意" : "",
       // pillorder は初診・再診をこちらに渡してこない。当院のカルテ番号が引けた方は
       // 受診歴があるので再診と分かるが、引けないだけでは初診とは言い切れないので空
-      visitKind: chart ? "再診" : "",
+      // 予約なしの行は、頭の「予約なし」と先の予約日を切らさず出すほうを優先する
+      visitKind: noResv ? "" : chart ? "再診" : "",
       };
     });
     // Zoom英語（Calendly の予約＋英語問診票）も同じ「オンライン」の列に入れる。
@@ -4569,7 +4633,7 @@ export default function StaffView() {
 
   const scheduleCounts = {
     visit: daySchedule.filter((r) => r.kind === "visit").length,
-    online: daySchedule.filter((r) => r.kind === "online").length,
+    online: daySchedule.filter((r) => r.kind === "online" && !r.noResv).length,
     zoom: daySchedule.filter((r) => r.zoom).length,
   };
 
@@ -5234,7 +5298,14 @@ export default function StaffView() {
                           <tr key={row.key} style={{ borderTop: "1px solid #FAEEF0", opacity: row.canceled ? 0.6 : 1 }}>
                             <td className="px-3 py-3 font-bold align-top" style={{ color: "#0F8B8D", fontFamily: "'JetBrains Mono', monospace", textDecoration: row.canceled ? "line-through" : "none" }}>
                               {row.time}
-                              {row.noReserveTime && <span className="block text-[10px] font-normal" style={{ color: "#C9AEB3" }}>記入時刻</span>}
+                              {row.noReserveTime && (
+                                <span className="block text-[10px] font-bold leading-tight" style={{ color: "#B7791F" }}>
+                                  予約なし
+                                  <span className="block font-normal">問診票が届いた時刻</span>
+                                  {row.nextResvAt && <span className="block font-normal">予約は{mdWeek(row.nextResvAt)} {hhmm(row.nextResvAt)}</span>}
+                                </span>
+                              )}
+                              {row.carriedAt && <span className="block text-[10px] font-normal leading-tight" style={{ color: "#C9AEB3" }}>問診票 {mdWeek(row.carriedAt)} {hhmm(row.carriedAt)}受信</span>}
                               {(row.status === 5 || row.status === 6) && <span className="block text-[10px] font-normal" style={{ color: "#B7791F" }}>当日順番待ち</span>}
                               {(row.status === 1 || row.status === 6) && <span className="block text-[10px] font-normal" style={{ color: "#C9AEB3" }}>仮予約</span>}
                               {row.status === 3 && <span className="block text-[10px] font-normal" style={{ color: "#C9AEB3" }}>診察済</span>}

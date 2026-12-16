@@ -58,6 +58,12 @@ put(case1, "15:20", visit("15:20", { name: "大野 彰子", reason: "新しい�
 put(case1, "16:00", online("16:00", { name: "山東 里緒", reason: "その他（処方いただいた薬が体に合わない気がする）", chart: "E-114782" }));
 // 枠外時刻（16:30の薬の受け取り）は実アプリと同じく 16:20 の枠に入り、時刻が頭に出る
 put(case1, "16:20", visit("16:30", { name: "受取 太郎", pickup: true, kana: "ウケトリ タロウ", reason: "", menu: "薬の受け取り", insurance: "", visitKind: "" }));
+// 予約とつながらずに届いた問診票だけの方（2026-12-16）。届いた時刻の行が枠の外に足され、
+// 頭に「予約なし」と出て予約に見えないこと
+case1.unshift({ time: "06:47", closed: false, visits: [], onlines: [online("06:47", {
+  name: "問診 のみ子", kana: "モンシン ノミコ", tag: "予約なし", noResv: true, visitKind: "",
+  reason: "予約は12/17(木) 17:40・問診票のみ届いた",
+})] });
 case1.find((r) => r.time === "13:00")?.visits; // 13:00台は予約なし（空きが見えること）
 ["12:00", "12:40"].forEach((t) => { case1.find((r) => r.time === t).closed = true; });
 put(case1, "17:00", visit("17:00", { name: "山崎 あや", kana: "ヤマサキ アヤ", visitKind: "初診", insurance: "資格確認", chart: "", reason: "ニキビ・肌荒れ" }));
