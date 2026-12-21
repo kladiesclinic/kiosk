@@ -4180,7 +4180,11 @@ export default function StaffView() {
 
   // 予約の状態を変える（来院済み / キャンセル / 予約中に戻す）。
   const updateBookingStatus = async (id, status) => {
-    const patch = status === "cancelled" ? { status, cancelled_at: new Date().toISOString() } : { status };
+    // cancelled_by（booking-app の 095）：スタッフ画面からの取り消しは 'staff'。患者さまの取り消しは
+    // RPC 側で 'patient_line' / 'patient_web' が付く。集計「問診票と来院」で誰が取り消したかを分けるため
+    const patch = status === "cancelled"
+      ? { status, cancelled_at: new Date().toISOString(), cancelled_by: "staff" }
+      : { status, cancelled_by: null };
     const { error } = await supabase.from("visit_bookings").update(patch).eq("id", id);
     if (error) { setLoadError(`予約の更新に失敗しました: ${error.message}`); return; }
     setLoadError("");
@@ -5062,6 +5066,16 @@ export default function StaffView() {
                         const bf = bookingForms.find((f) => f.booking_id === b.id) || null;
                         // 受付機でチェックイン済みなら受付番号も添える（同日の受付から booking_id で照合）
                         const checkin = checkins.find((c) => c.booking_id === b.id) || null;
+                        // 受付は済んでいるのに予約とつながらなかった方（受付機で名前の書き方や生年月日が
+                        // 予約と違った等）。予約は「予約中」のまま残り、無断キャンセルに数えられてしまう
+                        // （2026-12-21 の調べで無断の1割弱）。同じ日の、どの予約にもつながっていない受付で
+                        // 氏名か生年月日が同じものを探して知らせる。
+                        const looseCheckin = b.status === "booked" && !checkin
+                          ? checkins.find((c) => !c.booking_id && (
+                              (normalizeName(c.patient_name) && normalizeName(c.patient_name) === normalizeName(b.patient_name)) ||
+                              (c.date_of_birth && b.birthdate && String(c.date_of_birth).slice(0, 10) === String(b.birthdate).slice(0, 10))
+                            )) || null
+                          : null;
                         const isPickup = b.visit_menus?.kind === "pickup";
                         // フェムケア（骨盤底筋トレーニング）は診察でも薬でもないので専用の色
                         const isFemcare = b.visit_menus?.kind === "femcare";
@@ -5158,7 +5172,16 @@ export default function StaffView() {
                                   受付 #{checkin.checkin_number}
                                 </span>
                               )}
-                              {/* 受付はその日のうちにしか作れないので、当日を見ているときだけ出す */}
+                              {looseCheckin && (
+                                <span
+                                  className="block text-xs mt-1 px-2 py-1 rounded-lg"
+                                  style={{ background: "#FFF4D6", color: "#8A5A00", maxWidth: 220, lineHeight: 1.5 }}
+                                >
+                                  受付 #{looseCheckin.checkin_number}（{looseCheckin.patient_name}）は済んでいますが、この予約とつながっていません。ご本人なら「来院済み」を押してください（押さないと無断キャンセルに数えられます）
+                                </span>
+                              )}
+                              {/* 受付はその日のうちにしか作れないので、当日を見ているときだけ出す。
+                                  黄色の注意（別の方の受付と取り違えている場合もある）が出ていても残す */}
                               {isToday && b.status === "booked" && !checkin && (
                                 <button
                                   onClick={() => checkinFromBooking(b)}
