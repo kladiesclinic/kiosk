@@ -27,6 +27,7 @@
     NATIONALITY_EN_ONLY: sw("nat", true),     // 国籍は、英語で開いた人にだけ聞く
     EN_VISITOR_STAY: sw("stay", true),        // 英語で「旅行・短期滞在」の人は、ホテル名と地域の1欄だけ
     MAYBE_PREGNANT: sw("preg", true),         // 受診理由に「妊娠したかもしれない」と、その先の流れ
+    CHECKUP: sw("checkup", true),             // 受診理由に「健康診断・検診で再検査（要精密検査）と言われた」と、その案内（2026-12-28 本番に）
     SPLIT_ADDRESS_BODY: sw("split", true),    // 住所と体のこと（身長・体重・血圧）を別の1枚に
     REFILL_HIDE_SKIPPABLE: sw("refill", true),// 追加処方だけの人には、記入不要の章を出さない
     QUESTION_MARK: sw("qmark", true),         // 質問の文の終わりの「？」（表示だけ。保存する言葉は変えない）
@@ -44,6 +45,8 @@
   var MY_BOOKINGS_URL = "https://booking.klcs.jp/my";
   var EC = "Morning-after pill / Plan B";
   var MP = "Possibly pregnant";
+  var CK = "Told to have further tests after a health check-up";
+  var CK_JA = "健康診断・検診で再検査（要精密検査）と言われた";
   var REFILL = "Refill of a medication prescribed here before";
   var AS_BOOKED = "As booked ／ ご予約のときの内容";
   var KC = (window.KC_CHAT = { active: true, dobFromBooking: false, sw: SW });
@@ -101,6 +104,16 @@
     var ecCell = reasonBox(EC).closest(".reason-cell") || reasonBox(EC).closest("label");
     ecCell.parentNode.insertBefore(mpLabel, ecCell.nextSibling);
     if (window.JA_ANSWERS) window.JA_ANSWERS[MP] = "妊娠したかもしれない";
+  }
+  /* ---------- 受診理由に「健康診断・検診で再検査（要精密検査）と言われた」を足す（「その他」の前） ---------- */
+  if (SW.CHECKUP && reasonBox("Other") && !reasonBox(CK)) {
+    var ckLabel = document.createElement("label");
+    ckLabel.className = "choice";
+    ckLabel.innerHTML = '<input type="checkbox" name="reason" value="' + CK + '" /> ' +
+      (EN ? CK + '<span class="ja">' + CK_JA + "</span>" : CK_JA + '<span class="ja">' + CK + "</span>");
+    var otherCell = reasonBox("Other").closest(".reason-cell") || reasonBox("Other").closest("label");
+    otherCell.parentNode.insertBefore(ckLabel, otherCell);
+    if (window.JA_ANSWERS) window.JA_ANSWERS[CK] = CK_JA;
   }
   function reasonBoxes() { return [].slice.call(form.querySelectorAll('input[name="reason"]')); }
   function allReasons() { return (a.reason || []).concat(a.reason_more || []); }
@@ -219,7 +232,7 @@
   };
   function lightSkips() {
     if (!SW.LIGHT_SKIP) return [];
-    var rs = allReasons().filter(function (v) { return v !== MP; });
+    var rs = allReasons().filter(function (v) { return v !== MP && v !== CK; });
     if (!rs.length || wantsEc() || !rs.every(function (v) { return LIGHT[v]; })) return [];
     return LIGHT[rs[0]].filter(function (ref) { return rs.every(function (v) { return LIGHT[v].indexOf(ref) !== -1; }); });
   }
@@ -482,7 +495,8 @@
     var rb = reasonBoxes();
     rb.forEach(function (b) { asked.push(b); });
     ask("reason", (BOOKED ? "今回は" : "本日は") + "、どのようなご相談ですか？ 当てはまるものを、全部えらんでください。", "What would you like to see us about" + (BOOKED ? "" : " today") + "? Select all that apply.",
-        { type: "multi", options: rb.map(function (b) { return [b.value, ptext(b.closest("label"))]; }), full: [REFILL], show: reasonText });
+        { type: "multi", options: rb.map(function (b) { return [b.value, ptext(b.closest("label"))]; }), full: [REFILL, CK], show: reasonText });
+    var mpNoHelp = false;
     if (SW.MAYBE_PREGNANT && has(MP)) {
       ask("preg_when", "妊娠が心配な性行為（避妊しなかった・避妊に失敗した）は、いつでしたか？", "When was the intercourse you are worried about?",
           { type: "single", options: WHEN, one: true, show: lab3(WHEN) });
@@ -497,30 +511,38 @@
         var early = a.preg_when === "within72";
         say("当院では妊娠検診には対応しておりません。一度市販の妊娠検査薬をお試しいただき、陽性の場合は産婦人科を受診してください。" + (early ? "妊娠検査薬は、性行為から3週間たってからお使いください。" : ""),
             "We do not provide pregnancy check-ups. Please try an over-the-counter pregnancy test first. If it is positive, please see an obstetrics clinic." + (early ? " A pregnancy test can be used from 3 weeks after the intercourse." : ""), "warn");
-        // ご相談がこれだけの人は、来院しても診察でできることがないので、どうするかを選んでもらう
-        if ((a.reason || []).length === 1) {
-          var NEXT = BOOKED
-            ? [["cancel", "今回の予約を取り消す", "Cancel this appointment"], ["more", "ほかにも相談したいことがある", "I have other concerns too"]]
-            : [["leave", "今回は受診しない", "I will not see the doctor today"], ["more", "ほかにも相談したいことがある", "I have other concerns too"]];
-          say(BOOKED ? "申し訳ありませんが、妊娠のご相談だけの場合、ご来院いただいても、お役に立てません。" : "申し訳ありませんが、妊娠のご相談だけの場合、当院の診察ではお役に立てません。",
-              BOOKED ? "We are sorry, but if this is your only concern, a visit to our clinic cannot help." : "We are sorry, but if this is your only concern, our clinic cannot help.");
-          ask("preg_next", BOOKED ? "ご予約は、どうなさいますか？" : "本日は、どうなさいますか？", BOOKED ? "What would you like to do with your appointment?" : "What would you like to do today?",
-              { type: "single", options: NEXT, one: true, show: lab3(NEXT) });
-          if (a.preg_next === "cancel" && !stop) {
-            // 問診票からは取り消せないので、今ある「予約の確認・取り消し」のページへ案内する（2026-12-27 ユーザー「案内する形でいい」）
-            say("", "", "", L("ご予約の取り消しは、下の「予約の確認・取り消し」のページからお願いします。LINE でご予約の方は、そのままご予約が表示されます。それ以外の方は、予約番号（ご予約のときのメールに書いてあります）と生年月日を入れてください。",
-                               "Please cancel from the booking page below. If you booked through LINE, your booking will be shown. Otherwise, enter your booking number (in your confirmation email) and date of birth.") +
-                '<a class="kc-go" href="' + MY_BOOKINGS_URL + (EN ? "?lang=en" : "") + '" target="_blank" rel="noopener">' + L("予約の確認・取り消しのページを開く", "Open the booking page") + "</a>");
-            say("この問診票は、送信されていません。ご相談があれば、またいつでもご予約ください。", "This questionnaire has not been sent. You are welcome to book again any time.");
-            stop = true; ended = true;
-          } else if (a.preg_next === "leave" && !stop) {
-            say("承知しました。お手数ですが、受付のスタッフに、ひとことお声がけください。", "Understood. Please let our reception staff know before you leave.");
-            stop = true; ended = true;
-          } else if (a.preg_next === "more") {
-            ask("reason_more", "ほかのご相談を、全部えらんでください。", "Please select your other concerns.",
-                { type: "multi", options: rb.filter(function (b) { return b.value !== MP && b.value !== EC; }).map(function (b) { return [b.value, ptext(b.closest("label"))]; }), full: [REFILL], show: reasonText });
-          }
-        }
+        mpNoHelp = true;
+      }
+    }
+    // 健康診断・検診の精密検査（再検査）：当院ではできないので、案内を出す（2026-12-28 ユーザー決定：どの検査かは聞かず、案内に両方書く）
+    var ckOn = SW.CHECKUP && (a.reason || []).indexOf(CK) !== -1;
+    if (ckOn) say("当院では、健康診断・検診の精密検査（再検査）には対応しておりません。子宮頸がん検診の精密検査は、JR東京総合病院で受けられます（ご予約は、病院へ直接お問い合わせください）。そのほかの検査は、精密検査のできる医療機関を受診してください。受診のときは、結果の用紙をお持ちください。",
+        "We do not provide further tests (follow-up examinations) after a health check-up or screening. For further tests after cervical cancer screening, you can visit JR Tokyo General Hospital (please contact the hospital directly to make an appointment). For other tests, please see a medical institution that can perform them. Please bring your result sheet with you.", "warn");
+    // ご相談が、当院でお受けできないものだけの人は、来院しても診察でできることがないので、どうするかを選んでもらう
+    var helpable = (a.reason || []).filter(function (v) { return v !== CK && !(v === MP && mpNoHelp); });
+    if ((mpNoHelp || ckOn) && !helpable.length) {
+      var onlyJa = mpNoHelp && ckOn ? "これらのご相談" : ckOn ? "精密検査のご相談" : "妊娠のご相談";
+      var onlyEn = mpNoHelp && ckOn ? "these are your only concerns" : "this is your only concern";
+      var NEXT = BOOKED
+        ? [["cancel", "今回の予約を取り消す", "Cancel this appointment"], ["more", "ほかにも相談したいことがある", "I have other concerns too"]]
+        : [["leave", "今回は受診しない", "I will not see the doctor today"], ["more", "ほかにも相談したいことがある", "I have other concerns too"]];
+      say(BOOKED ? "申し訳ありませんが、" + onlyJa + "だけの場合、ご来院いただいても、お役に立てません。" : "申し訳ありませんが、" + onlyJa + "だけの場合、当院の診察ではお役に立てません。",
+          BOOKED ? "We are sorry, but if " + onlyEn + ", a visit to our clinic cannot help." : "We are sorry, but if " + onlyEn + ", our clinic cannot help.");
+      ask("preg_next", BOOKED ? "ご予約は、どうなさいますか？" : "本日は、どうなさいますか？", BOOKED ? "What would you like to do with your appointment?" : "What would you like to do today?",
+          { type: "single", options: NEXT, one: true, show: lab3(NEXT) });
+      if (a.preg_next === "cancel" && !stop) {
+        // 問診票からは取り消せないので、今ある「予約の確認・取り消し」のページへ案内する（2026-12-27 ユーザー「案内する形でいい」）
+        say("", "", "", L("ご予約の取り消しは、下の「予約の確認・取り消し」のページからお願いします。LINE でご予約の方は、そのままご予約が表示されます。それ以外の方は、予約番号（ご予約のときのメールに書いてあります）と生年月日を入れてください。",
+                           "Please cancel from the booking page below. If you booked through LINE, your booking will be shown. Otherwise, enter your booking number (in your confirmation email) and date of birth.") +
+            '<a class="kc-go" href="' + MY_BOOKINGS_URL + (EN ? "?lang=en" : "") + '" target="_blank" rel="noopener">' + L("予約の確認・取り消しのページを開く", "Open the booking page") + "</a>");
+        say("この問診票は、送信されていません。ご相談があれば、またいつでもご予約ください。", "This questionnaire has not been sent. You are welcome to book again any time.");
+        stop = true; ended = true;
+      } else if (a.preg_next === "leave" && !stop) {
+        say("承知しました。お手数ですが、受付のスタッフに、ひとことお声がけください。", "Understood. Please let our reception staff know before you leave.");
+        stop = true; ended = true;
+      } else if (a.preg_next === "more") {
+        ask("reason_more", "ほかのご相談を、全部えらんでください。", "Please select your other concerns.",
+            { type: "multi", options: rb.filter(function (b) { return b.value !== MP && b.value !== CK && !(mpNoHelp && b.value === EC); }).map(function (b) { return [b.value, ptext(b.closest("label"))]; }), full: [REFILL], show: reasonText });
       }
     }
     function askEc() {
