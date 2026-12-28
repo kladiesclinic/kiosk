@@ -2061,7 +2061,9 @@
     }
     // #if-dobは隠し欄でブラウザの検証対象にならないため、年月日3欄が有効でも
     // 組み立てに失敗していれば別途ここで止める（生年月日が空欄のまま送信されるのを防ぐ）
-    if (!val("if-dob")) {
+    // チャットの形で、予約した人が「予約のときの内容で合っている」と答えたときだけ、
+    // 生年月日は空のまま送る（サーバーの側で予約の内容を入れる）。それ以外は今までどおり止める
+    if (!val("if-dob") && !(window.KC_CHAT && window.KC_CHAT.dobFromBooking)) {
       statusEl.textContent = PAGE_LANG === "en"
         ? "Please re-enter your date of birth — it didn't save correctly."
         : "生年月日がうまく保存されていません。お手数ですがもう一度入力してください。";
@@ -2089,7 +2091,7 @@
         body: JSON.stringify({
           id: window.LAST_FORM_ID,
           patient_name: data.name,
-          date_of_birth: data.date_of_birth,
+          date_of_birth: data.date_of_birth || null,
           checkin_id: withCheckin ? CHECKIN_ID || null : null,
           submit_token: withCheckin ? SUBMIT_TOKEN || null : null,
           booking_id: BOOKING_ID || null,
@@ -3554,6 +3556,32 @@
     }).observe(doneEl, { attributes: true, attributeFilter: ["class"] });
 
     render();
+  })();
+</script>
+
+<script>
+  /* ---- チャットの形（2026-12-28 から標準）----
+     アドレスに chat=0 が付いているときだけ、何も読み込まず前の画面のまま（スタッフが案内する用・全体を戻すときもここ）。ガイドだけの表示（?guide=1）では使わない。
+     中身は intake-chat.js / intake-chat.css。読み込めなかったときは、今の画面に戻る */
+  (function () {
+    var p = new URLSearchParams(window.location.search);
+    if (p.get("chat") === "0" || p.get("guide") === "1") return;
+    var root = document.documentElement;
+    var st = document.createElement("style");
+    st.textContent = ".kc-loading #intake-form { visibility: hidden; }";
+    document.head.appendChild(st);
+    root.classList.add("kc-loading");
+    var back = function () { root.classList.remove("kc-loading"); };
+    var css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "intake-chat.css?v=20261228a";
+    document.head.appendChild(css);
+    var js = document.createElement("script");
+    js.src = "intake-chat.js?v=20261228a";
+    js.onload = back;
+    js.onerror = back;
+    document.body.appendChild(js);
+    setTimeout(back, 4000);
   })();
 </script>
 
