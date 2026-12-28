@@ -33,8 +33,8 @@
     // ── 切っておく（医師の確認待ち）──
     LIGHT_SKIP: sw("light", false),           // 膀胱炎・内診だけの人の質問を、さらに省く
     EC_NUDGE: sw("nudge", false),             // 妊娠の可能性「はい」の人へ、アフターピルの一言
-    // ── 切っておく（サーバーの側の入口ができたら true に）──
-    BOOKING_PREFILL: LOCAL ? sw("prefill", true) : false // 予約した人の名前などを最初から入れる
+    // ── 入れる（2026-12-28。サーバーの側の入口＝097_kiosk_intake_prefill を本番に入れた）──
+    BOOKING_PREFILL: sw("prefill", true) // 予約した人の名前などを最初から入れる（入口が答えないときは、今までどおり全部聞く）
   };
 
   var EN = window.PAGE_LANG === "en";
@@ -105,7 +105,7 @@
   function has(v) { return allReasons().indexOf(v) !== -1; }
   function wantsEc() { return has(EC) || a.ec_want === "yes" || a.ec_add === "yes"; }
 
-  /* ---------- 予約のときの内容（サーバーの入口ができるまでは使わない） ---------- */
+  /* ---------- 予約のときの内容（get_booking_intake_prefill。伏せた値だけが来る） ---------- */
   var PRE = null;
   var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   function preMask(k) {
