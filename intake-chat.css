@@ -1,0 +1,95 @@
+/* 来院用の問診票：チャットの形（?chat=1 のときだけ読み込む）。
+   クラスは全部 kc- で始める（今の画面の指定とぶつからないように）。 */
+.kc-on { --kc-accent: #F0626B; --kc-accent-dark: #D94B56; --kc-soft: #FDE7E9; --kc-bg: #FFF8F7; --kc-surface: #FFFFFF;
+  --kc-ink: #3A2E30; --kc-muted: #8A7378; --kc-line: #F3D9DC; --kc-alert: #D64550; }
+/* 今の画面（白いカードの中のフォーム）は、送信まで隠す。値は裏で入れ続ける */
+.kc-on .kc-hide-form { display: none !important; }
+@media print { .kc-root { display: none !important; } .kc-on .kc-hide-form { display: block !important; } }
+
+.kc-root { max-width: 560px; margin: 0 auto 24px; color: var(--kc-ink); font-size: 15px; line-height: 1.7; scroll-margin-top: var(--kc-top, 0px); }
+.kc-root * { box-sizing: border-box; }
+.kc-head { position: sticky; top: var(--kc-top, 0px); z-index: 5; background: rgba(255,255,255,0.96); backdrop-filter: blur(6px); padding: 10px 4px 8px; border-bottom: 1px solid var(--kc-line); }
+.kc-head-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.kc-head b { font-size: 16px; }
+.kc-count { font-size: 12px; color: var(--kc-muted); white-space: nowrap; }
+.kc-bar { height: 5px; border-radius: 999px; background: var(--kc-line); overflow: hidden; margin-top: 8px; }
+.kc-bar span { display: block; height: 100%; width: 0; background: var(--kc-accent); border-radius: 999px; transition: width 0.35s ease; }
+.kc-resume { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--kc-soft); border-radius: 12px; padding: 4px 12px; font-size: 12.5px; line-height: 1.5; margin: 8px 0 0; }
+.kc-resume[hidden] { display: none; }
+.kc-resume button { background: none; border: none; font: inherit; font-weight: 700; text-decoration: underline; color: var(--kc-accent-dark); cursor: pointer; white-space: nowrap; padding: 8px 4px; min-width: 44px; min-height: 40px; text-align: center; }
+.kc-resume-btns { display: flex; gap: 16px; flex: none; }
+.kc-log { padding: 18px 2px 40vh; }
+.kc-root.kc-ended .kc-log, .kc-root.kc-sent .kc-log { padding-bottom: 24px; }
+.kc-row { display: flex; gap: 9px; margin-bottom: 12px; align-items: flex-start; scroll-margin-top: calc(var(--kc-top, 0px) + 70px + var(--kc-rs, 0px)); }
+.kc-row.kc-me { justify-content: flex-end; }
+.kc-row.kc-fresh { animation: kcpop 0.32s ease both; }
+@keyframes kcpop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.kc-block { display: block; }
+.kc-ava { flex: 0 0 46px; width: 46px; height: 46px; border-radius: 50%; background: var(--kc-soft); overflow: hidden; border: 2px solid #FFFFFF; box-shadow: 0 1px 4px rgba(58,46,48,0.12); }
+.kc-ava img { width: 100%; height: 130%; object-fit: cover; object-position: 50% 0; display: block; }
+.kc-ava.kc-none { visibility: hidden; height: 0; }
+.kc-who { font-size: 11px; color: var(--kc-muted); margin: 0 0 3px 2px; }
+.kc-col { flex: 1; min-width: 0; }
+.kc-bub { display: inline-block; max-width: 92%; padding: 11px 14px; border-radius: 4px 16px 16px 16px; background: var(--kc-surface); border: 1px solid var(--kc-line); font-size: 15px; overflow-wrap: anywhere; }
+.kc-bub.kc-q { font-weight: 700; }
+.kc-bub.kc-warn { border-left: 4px solid var(--kc-alert); font-weight: 700; }
+.kc-bub.kc-wide { display: block; max-width: 100%; width: 100%; padding: 10px 14px; }
+.kc-bub a { color: var(--kc-accent-dark); font-weight: 700; }
+.kc-me .kc-wrap { display: flex; flex-direction: column; align-items: flex-end; max-width: 82%; }
+.kc-me .kc-bub { max-width: 100%; white-space: pre-wrap; border-radius: 16px 4px 16px 16px; background: var(--kc-accent); border-color: var(--kc-accent); color: #FFFFFF; }
+.kc-fix { margin: -4px 0 -8px 0; background: none; border: none; padding: 11px 0 11px 20px; font: inherit; font-size: 12.5px; color: var(--kc-muted); text-decoration: underline; cursor: pointer; }
+.kc-root.kc-ended .kc-fix.kc-lock, .kc-root.kc-sent .kc-fix { display: none; }
+.kc-hint { font-size: 12px; color: var(--kc-muted); margin: 0 0 8px 2px; }
+.kc-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.kc-chip { flex: 1 1 calc(50% - 4px); min-width: 140px; text-align: left; padding: 10px 9px; border-radius: 12px; border: 1.5px solid var(--kc-line); background: #FFFFFF; color: var(--kc-ink); font: inherit; font-size: 14px; line-height: 1.4; min-height: 44px; cursor: pointer; }
+.kc-chip.kc-sel { border-color: var(--kc-accent); background: var(--kc-soft); }
+.kc-chip.kc-sel::before { content: "✓ "; color: var(--kc-accent); font-weight: 700; }
+.kc-chips.kc-one .kc-chip, .kc-chip.kc-full { flex-basis: 100%; }
+.kc-chips.kc-two .kc-chip { flex: 1 1 calc(50% - 4px); min-width: 0; text-align: center; }
+.kc-chip.kc-center { flex-basis: 100%; text-align: center; font-weight: 700; }
+.kc-go { display: block; width: 100%; margin-top: 10px; padding: 13px 16px; border-radius: 12px; border: none; background: var(--kc-accent); color: #FFFFFF; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; min-height: 44px; text-align: center; text-decoration: none; }
+/* リンクの形のボタン（予約の確認・取り消しのページを開く）：ページのリンクの色に負けて、文字がボタンと同じ色になっていた */
+.kc-root a.kc-go, .kc-root a.kc-go:visited, .kc-root a.kc-go:hover { color: #FFFFFF; text-decoration: none; }
+.kc-go:disabled { opacity: 0.4; cursor: not-allowed; }
+.kc-go.kc-ghost { background: #FFFFFF; color: var(--kc-ink); border: 1.5px solid var(--kc-line); font-weight: 500; }
+.kc-card { background: var(--kc-surface); border: 1px solid var(--kc-line); border-radius: 16px; padding: 14px 14px 16px; box-shadow: 0 2px 10px rgba(58,46,48,0.05); }
+.kc-card-ttl { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; font-size: 15px; color: var(--kc-accent-dark); padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--kc-line); }
+.kc-card-ttl em { font-style: normal; font-weight: 500; font-size: 12px; color: var(--kc-muted); }
+.kc-cq { padding: 12px 0 2px; }
+.kc-cq[hidden], .kc-sub[hidden] { display: none; }
+.kc-cq + .kc-cq { border-top: 1px dashed var(--kc-line); margin-top: 12px; }
+.kc-cq-t { font-size: 14.5px; font-weight: 700; margin-bottom: 8px; }
+.kc-cq-hint { font-size: 12px; color: var(--kc-muted); margin-top: 4px; }
+.kc-in { width: 100%; padding: 11px 12px; border-radius: 12px; border: 1.5px solid var(--kc-line); font: inherit; font-size: 16px; color: var(--kc-ink); background: #FFFFFF; min-height: 44px; }
+.kc-in:focus { outline: none; border-color: var(--kc-accent); }
+textarea.kc-in { line-height: 1.5; resize: none; }
+.kc-inrow { display: flex; gap: 8px; align-items: center; }
+.kc-inrow .kc-unit { flex: 0 0 auto; font-size: 13px; color: var(--kc-muted); }
+.kc-inrow .kc-in { flex: 1; min-width: 0; }
+.kc-sub { margin-top: 8px; }
+.kc-sub label { display: block; font-size: 12.5px; color: var(--kc-muted); margin-bottom: 4px; }
+.kc-done { background: #FFFFFF; border: 1px solid var(--kc-line); border-radius: 14px; padding: 9px 12px 10px; font-size: 12.5px; }
+.kc-done-ttl { display: flex; justify-content: space-between; align-items: center; font-weight: 700; color: var(--kc-accent-dark); font-size: 13px; margin-bottom: 4px; }
+.kc-done-ttl .kc-fix { margin: -10px 0; }
+.kc-dr { display: flex; gap: 10px; justify-content: space-between; padding: 2px 0; color: var(--kc-muted); }
+.kc-dr span { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kc-dr b { flex: 0 0 auto; max-width: 58%; text-align: right; color: var(--kc-ink); font-weight: 700; overflow-wrap: anywhere; }
+.kc-pre-row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 14px; }
+.kc-pre-row + .kc-pre-row { border-top: 1px dashed var(--kc-line); }
+.kc-pre-row span { color: var(--kc-muted); flex: 0 0 auto; }
+.kc-pre-row b { text-align: right; overflow-wrap: anywhere; font-size: 13.5px; }
+.kc-panel { position: sticky; bottom: 0; z-index: 4; background: #FFFFFF; border-top: 1px solid var(--kc-line); padding: 12px 4px calc(14px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 18px rgba(58,46,48,0.06); }
+.kc-line { display: flex; gap: 8px; }
+.kc-line .kc-in { flex: 1; min-width: 0; }
+.kc-line .kc-go { width: auto; margin-top: 0; flex: 0 0 auto; padding: 0 18px; align-self: flex-end; height: 50px; }
+.kc-err { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #FCE9EA; color: var(--kc-alert); font-size: 13px; font-weight: 700; }
+.kc-thanks { max-width: 560px; margin: 0 auto 14px; }
+.kc-reveal { display: block; margin: 14px auto 0; background: none; border: none; color: var(--kc-muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; min-height: 44px; }
+
+/* 書く質問のとき：入力欄を質問のすぐ下に置く（前は、質問と入力欄の間が画面の4割あいていて、スマホでキーボードが出ると質問が上に隠れるおそれがあった）。あけておく余白は入力欄の下へ移す */
+.kc-root.kc-typing .kc-log { padding-bottom: 12px; }
+.kc-root.kc-typing { padding-bottom: 40vh; }
+
+/* 「次へ」が押せない理由の一言 */
+.kc-why { margin-top: 8px; min-height: 1.2em; font-size: 12.5px; line-height: 1.5; color: var(--kc-muted); text-align: center; }
+.kc-why.kc-bad { color: var(--kc-alert); font-weight: 700; }
